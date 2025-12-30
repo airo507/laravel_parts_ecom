@@ -7,6 +7,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Actions\RestoreBulkAction;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
@@ -17,6 +18,23 @@ class SparePartsTable
     {
         return $table
             ->columns([
+                          ImageColumn::make('first_image_url')
+                              ->label('Превью')
+                              ->getStateUsing(function ($record) {
+                                  // Получаем первое изображение с файлом
+                                  $firstImage = $record->images()->whereNotNull('file_path')->first();
+
+                                  if ($firstImage && Storage::exists($firstImage->file_path)) {
+                                      return Storage::url($firstImage->file_path);
+                                  }
+
+                                  // Заглушка, если нет изображений
+                                  return asset('images/no-photos.png');
+                              })
+                              ->circular()
+                              ->size(50)
+                              ->toggleable(),
+
                           TextColumn::make('id')->label('Id')->sortable(),
                           TextColumn::make('name')->label('Название')->searchable()->sortable(),
 

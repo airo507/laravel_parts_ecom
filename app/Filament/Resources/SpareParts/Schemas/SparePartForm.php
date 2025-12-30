@@ -38,7 +38,7 @@ class SparePartForm
                                  ->label('Производитель')
                                  ->relationship('manufacturer', 'name')
                                  ->searchable()
-                                 ->required(),
+                                 ->nullable(),
 
                              // Модели техники (many-to-many)
                              Select::make('equipmentModels')
@@ -53,9 +53,26 @@ class SparePartForm
                                  ->relationship()
                                  ->schema([
                                               FileUpload::make('file_path')
+                                                  ->label('Изображение')
                                                   ->directory('spare-parts')
                                                   ->image()
-                                                  ->required(),
+                                                  ->nullable()
+                                                  ->imagePreviewHeight('100')
+                                                  ->imageResizeMode('cover')
+                                                  ->imageResizeTargetWidth('800')
+                                                  ->imageResizeTargetHeight('600')
+                                                  ->maxSize(5120) // 5MB
+                                                  ->acceptedFileTypes(['image/*'])
+                                                  ->helperText('Не обязательно, можно добавить позже')
+                                                  ->placeholder('Загрузите изображение')
+                                                  ->default(null)
+                                                  ->dehydrated()
+                                                  // Правило: обязательно, если это первый элемент и товар новый
+                                                  ->rules([
+                                                              'nullable',
+                                                              'image',
+                                                              'max:5120',
+                                                  ]),
                                               TextInput::make('alt')->label('Описание изображения')->nullable(),
                                           ])
                                  ->reorderable()

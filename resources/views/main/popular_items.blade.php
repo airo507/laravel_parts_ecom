@@ -5,14 +5,18 @@
                 <a href="{{ route('catalog.card', $sparePart->id) }}">
 
                     {{-- Картинка товара --}}
-                    @if($sparePart->image)
-                        <img src="{{ asset('storage/' . $sparePart->image) }}"
-                             alt="{{ $sparePart->name }}"
+                    @php
+                        $firstImage = $sparePart->images->whereNotNull('file_path')->first();
+                    @endphp
+
+                    @if($firstImage)
+                        <img src="{{ Storage::url($firstImage->file_path) }}"
+                             alt="{{ $firstImage->alt ?? $sparePart->name }}"
                              class="w-full h-48 object-cover"/>
                     @else
-                        <img src="https://via.placeholder.com/300x200?text=Нет+фото"
+                        <img src="{{ asset('images/no-photos.png') }}"
                              alt="{{ $sparePart->name }}"
-                             class="w-full h-48 object-cover"/>
+                             class="w-full h-48 object-contain"/>
                     @endif
                 </a>
 

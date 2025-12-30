@@ -6,11 +6,20 @@
         <section class="flex flex-col md:flex-row gap-8 bg-white rounded-xl shadow-lg p-6 mb-8">
             {{-- Картинки (можно добавить карусель или превью) --}}
             <div class="flex-1 flex flex-col items-center gap-4">
-                @foreach($sparePart->images as $image)
-                    <img src="{{ asset('storage/' . $image->path) }}" alt="Фото {{ $sparePart->name }}"
+                @foreach($sparePart->images->whereNotNull('file_path') as $image)
+                    <img src="{{ Storage::url($image->file_path) }}"
+                         alt="{{ $image->alt ?? 'Фото ' . $sparePart->name }}"
                          class="w-full max-w-xs rounded-lg object-contain border shadow" />
                     @break
                 @endforeach
+
+                {{-- Если нет изображений с file_path --}}
+                @if($sparePart->images->whereNotNull('file_path')->isEmpty())
+                    <img src="{{ asset('images/no-photos.png') }}"
+                         alt="{{ $sparePart->name }}"
+                         class="w-full max-w-xs rounded-lg object-contain border shadow" />
+                @endif
+
                 {{-- Галерею других фото можно реализовать ниже --}}
             </div>
 
