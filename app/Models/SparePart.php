@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 
 class SparePart extends Model
 {
@@ -51,5 +52,23 @@ class SparePart extends Model
     public function carBrand()
     {
         return $this->belongsTo(CarBrand::class, 'car_brand_id');
+    }
+
+    public function getImageUrlAttribute(): string
+    {
+        $firstImage = $this->images->whereNotNull('file_path')->first();
+
+        if ($firstImage && Storage::exists($firstImage->file_path)) {
+            return Storage::url($firstImage->file_path);
+        }
+
+        return asset('images/no-photos.png');
+    }
+
+    public function getFormattedPriceAttribute(): string
+    {
+        if (!$this->price) return '—';
+
+        return number_format($this->price / 100, 2, ',', ' ') . ' ₽';
     }
 }

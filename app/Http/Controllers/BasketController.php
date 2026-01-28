@@ -10,31 +10,28 @@ use Illuminate\Support\Facades\Auth;
 
 class BasketController extends Controller
 {
+    private function getOwnerData(): array
+    {
+        return [
+            'user_id' => Auth::id(),
+            'session_id' => Auth::check() ? null : session()->getId()
+        ];
+    }
+
     public function index()
     {
-        $userId = Auth::id();
+        ['user_id' => $userId, 'session_id' => $sessionId] = $this->getOwnerData();
 
-        if ($userId) {
-            $cartItems = CartItem::query()
-                ->where('user_id', $userId)
-                ->with('sparePart')
-                ->get();
-        } else {
-            $sessionId = session()->getId();
+        $cartItems = CartItem::query()
+            ->forOwner($userId, $sessionId)
+            ->with('sparePart')
+            ->get();
 
-            $cartItems = CartItem::query()
-                ->where('session_id', $sessionId)
-                ->with('sparePart')
-                ->get();
-        }
-
-        $total = $cartItems->sum(function ($item) {
-            return $item->quantity * ($item->sparePart->price ?? 0);
-        });
-
+        $total = $cartItems->sum(fn ($item) => $item->quantity * ($item->sparePart->price ?? 0));
 
         return view('basket.index', compact('cartItems', 'total'));
     }
+
 
     public function addToCart(Request $request): JsonResponse
     {
@@ -43,131 +40,92 @@ class BasketController extends Controller
             'quantity' => 'required|integer|min:1|max:10'
         ]);
 
-        $userId = Auth::id();
-        $sessionId = $userId ? null : session()->getId();
+        ['user_id' => $userId, 'session_id' => $sessionId] = $this->getOwnerData();
         $sparePartId = $validated['spare_part_id'];
-        $quantity = (int)($validated['quantity'] ?? 1);
+        $quantity = (int) $validated['quantity'];
 
-        $sparePart = SparePart::findOrFail($validated['spare_part_id']);
-
-        // ищем строку корзины для этого owner'а и товара
         $cartItem = CartItem::query()
-            ->when($userId, fn ($q) => $q->where('user_id', $userId))
-            ->when(!$userId, fn ($q) => $q->where('session_id', $sessionId))
-            ->where('spare_part_id', $sparePart->id)
+            ->forOwner($userId, $sessionId)
+            ->where('spare_part_id', $sparePartId)
             ->first();
 
         if ($cartItem) {
-            $cartItem->quantity += $quantity;
-            $cartItem->save();
+            $cartItem->increment('quantity', $quantity);
         } else {
-            $cartItem = CartItem::create([
-            'user_id'       => $userId,
-            'session_id'    => $sessionId,
-            'spare_part_id' => $sparePart->id,
-            'quantity'      => $quantity,
-        ]);
+            CartItem::create([
+                'user_id'       => $userId,
+                'session_id'    => $sessionId,
+                'spare_part_id' => $sparePartId,
+                'quantity'      => $quantity,
+            ]);
         }
 
         return response()->json([
-            'success'  => true,
-            'message'  => 'Товар добавлен в корзину',
-            'quantity' => $cartItem->quantity,
+            'success' => true,
+            'message' => 'Товар добавлен в корзину',
+            'quantity' => $cartItem->quantity ?? $quantity,
         ]);
     }
 
     public function updateQuantity(Request $request, $cartItemId)
     {
-        $validated = $request->validate([
-            'quantity' => 'required|integer|min:1|max:10'
-        ]);
+        $validated = $request->validate(['quantity' => 'required|integer|min:1|max:10']);
+        ['user_id' => $userId, 'session_id' => $sessionId] = $this->getOwnerData();
 
-        $userId = Auth::id();
-        $sessionId = !$userId ? session()->getId() : null;
-
-        // Находим товар в корзине
         $cartItem = CartItem::query()
+            ->forOwner($userId, $sessionId)
             ->where('id', $cartItemId)
-            ->when($userId, fn($q) => $q->where('user_id', $userId))
-            ->when($sessionId, fn($q) => $q->where('session_id', $sessionId))
             ->with('sparePart')
-            ->first();
+            ->firstOrFail();
 
-        if (!$cartItem) {
-            return response()->json([
-                                        'success' => false,
-                                        'message' => 'Товар не найден в корзине'
-                                    ], 404);
-        }
-
-        // Проверяем наличие на складе (ошибка 422 для валидации)
+        // Проверка склада
         if ($cartItem->sparePart->quantity < $validated['quantity']) {
             return response()->json([
-                                        'success' => false,
-                                        'message' => 'Недостаточно товара на складе. Доступно: ' . $cartItem->sparePart->quantity
-                                    ], 422);
+                'success' => false,
+                'message' => 'Недостаточно товара на складе. Доступно: ' . $cartItem->sparePart->quantity
+            ], 422);
         }
 
-        // Обновляем количество
-        $cartItem->quantity = $validated['quantity'];
-        $cartItem->save();
+        $cartItem->update(['quantity' => $validated['quantity']]);
 
-        // Считаем суммы (в копейках, если price в копейках)
         $itemTotal = $cartItem->quantity * ($cartItem->sparePart->price ?? 0);
+
         $cartTotal = CartItem::query()
-            ->when($userId, fn($q) => $q->where('user_id', $userId))
-            ->when($sessionId, fn($q) => $q->where('session_id', $sessionId))
+            ->forOwner($userId, $sessionId)
             ->with('sparePart')
             ->get()
-            ->sum(function($item) {
-                return $item->quantity * ($item->sparePart->price ?? 0);
-            });
+            ->sum(fn($item) => $item->quantity * ($item->sparePart->price ?? 0));
 
         return response()->json([
-                                    'success' => true,
-                                    'message' => 'Количество обновлено',
-                                    'item_total' => $itemTotal,     // в копейках
-                                    'cart_total' => $cartTotal,     // в копейках
-                                    'quantity' => $cartItem->quantity
-                                ]);
+            'success' => true,
+            'item_total' => $itemTotal,
+            'cart_total' => $cartTotal,
+            'quantity' => $cartItem->quantity
+        ]);
     }
-
 
     public function removeFromCart($cartItemId)
     {
-        $userId = Auth::id();
-        $sessionId = !$userId ? session()->getId() : null;
+        ['user_id' => $userId, 'session_id' => $sessionId] = $this->getOwnerData();
 
         $cartItem = CartItem::query()
+            ->forOwner($userId, $sessionId)
             ->where('id', $cartItemId)
-            ->when($userId, fn($q) => $q->where('user_id', $userId))
-            ->when($sessionId, fn($q) => $q->where('session_id', $sessionId))
-            ->first();
-
-        if (!$cartItem) {
-            return response()->json([
-                                        'success' => false,
-                                        'message' => 'Товар не найден в корзине'
-                                    ], 404);
-        }
+            ->firstOrFail();
 
         $cartItem->delete();
 
-        // Считаем новую общую сумму
         $cartTotal = CartItem::query()
-            ->when($userId, fn($q) => $q->where('user_id', $userId))
-            ->when($sessionId, fn($q) => $q->where('session_id', $sessionId))
+            ->forOwner($userId, $sessionId)
             ->with('sparePart')
             ->get()
-            ->sum(function($item) {
-                return $item->quantity * ($item->sparePart->price ?? 0);
-            });
+            ->sum(fn($item) => $item->quantity * ($item->sparePart->price ?? 0));
 
         return response()->json([
-                                    'success' => true,
-                                    'message' => 'Товар удалён из корзины',
-                                    'cart_total' => $cartTotal
-                                ]);
+            'success' => true,
+            'message' => 'Товар удалён',
+            'cart_total' => $cartTotal
+        ]);
     }
 
 }

@@ -24,4 +24,15 @@ class CartItem extends Model
     {
         return $this->belongsTo(SparePart::class);
     }
+
+    public function scopeForOwner($query, $userId = null, $sessionId = null)
+    {
+        return $query->where(function ($q) use ($userId, $sessionId) {
+            if ($userId) {
+                $q->where('user_id', $userId);
+            } else {
+                $q->where('session_id', $sessionId);
+            }
+        });
+    }
 }
